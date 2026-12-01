@@ -3,3 +3,77 @@ title: "Homework 6"
 author: "Zhiyue Liu"
 output: github_document
 ---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+```
+#1
+```{r}
+homicide_df =
+  read_csv("data/homicide-data.csv") |>
+  mutate(
+    city_state = str_c(city, state, sep = ", "),
+    resolved = as.numeric(disposition == "Closed by arrest"),
+    victim_age = as.numeric(victim_age),
+    victim_race = fct_relevel(victim_race, "White")) |>
+  filter(
+    !city_state %in% c("Dallas, TX", "Phoenix, AZ",
+                       "Kansas City, MO", "Tulsa, AL"),
+    victim_race %in% c("White", "Black")) |>
+  select(city_state, resolved, victim_age, victim_sex, victim_race)
+```
+
+```{r, warning=FALSE}
+baltimore_df =
+  homicide_df |>
+  filter(city_state == "Baltimore, MD")
+
+baltimore_fit =
+  glm(resolved ~ victim_age + victim_sex + victim_race,
+      data = baltimore_df, family = binomial())
+
+baltimore_fit |>
+  broom::tidy(conf.int = TRUE, exponentiate = TRUE) |>
+  filter(term == "victim_sexMale") |>
+  select(term, estimate, conf.low, conf.high) |>
+  knitr::kable(digits = 3)
+```
+
+In Baltimore, the adjusted odds of solving a homicide for male victims were 0.426 times those for female victims (95% CI: 0.324–0.558), holding age and race constant.
+
+```{r, warning=FALSE}
+city_results =
+  homicide_df |>
+  nest(data = -city_state) |>
+  mutate(
+    models = map(data, \(df) glm(
+      resolved ~ victim_age + victim_sex + victim_race,
+      data = df, family = binomial())),
+    results = map(models, \(fit) broom::tidy(
+      fit, conf.int = TRUE, exponentiate = TRUE))) |>
+  select(city_state, results) |>
+  unnest(results) |>
+  filter(term == "victim_sexMale") |>
+  select(city_state, estimate, conf.low, conf.high)
+
+city_results
+```
+
+```{r, fig.width=9, fig.height=12}
+city_results |>
+  ggplot(aes(x = fct_reorder(city_state, estimate),
+             y = estimate)) +
+  geom_point() +
+  geom_errorbar(aes(ymin = conf.low, ymax = conf.high),
+                width = 0.2) +
+  geom_hline(yintercept = 1, linetype = "dashed") +
+  coord_flip() +
+  labs(
+    x = "City",
+    y = "Adjusted odds ratio (male vs female)")
+```
+
+The adjusted odds ratios vary across cities. Most cities have ORs below 1, suggesting that homicides with male victims generally have lower odds of being solved than those with female victims, after adjusting for age and race. Some confidence intervals include 1, so the differences are not statistically significant in every city.
+
+
+
