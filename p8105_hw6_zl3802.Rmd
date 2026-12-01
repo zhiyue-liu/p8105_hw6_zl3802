@@ -146,5 +146,91 @@ boot_results |>
 The 95% bootstrap confidence interval for R-squared is (0.894, 0.928). The 95% confidence interval for the coefficient ratio is (-5616.445, 4586.923). The coefficient ratio has a much wider interval, showing greater uncertainty in its estimate.
 
 
+#3
+
+```{r}
+birthweight_df =
+  read_csv("data/birthweight.csv") |>
+  mutate(
+    babysex = factor(babysex, levels = c(1, 2),
+                     labels = c("Male", "Female")),
+    frace = factor(frace, levels = c(1, 2, 3, 4, 8, 9),
+                   labels = c("White", "Black", "Asian",
+                              "Puerto Rican", "Other", "Unknown")),
+    mrace = factor(mrace, levels = c(1, 2, 3, 4, 8),
+                   labels = c("White", "Black", "Asian",
+                              "Puerto Rican", "Other")),
+    malform = factor(malform, levels = c(0, 1),
+                     labels = c("Absent", "Present")))
+
+sum(is.na(birthweight_df))
+```
+
+I converted baby sex, father's race, mother's race, and malformation status to factors. There are no missing values in the dataset.
+
+I selected head circumference, birth length, gestational age, baby sex, smoking during pregnancy, and maternal weight gain as predictors. I chose these variables because they may be associated with a baby's birthweight.
+
+```{r}
+my_model =
+  lm(bwt ~ bhead + blength + gaweeks + babysex + smoken + wtgain,
+     data = birthweight_df)
+```
+
+```{r}
+birthweight_df |>
+  modelr::add_predictions(my_model) |>
+  modelr::add_residuals(my_model) |>
+  ggplot(aes(x = pred, y = resid)) +
+  geom_point(alpha = 0.5) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(
+    x = "Fitted values",
+    y = "Residuals",
+    title = "Residuals vs fitted values")
+```
+
+Most residuals are scattered around zero, but there are some large residuals, especially at lower fitted values. The model fits most observations reasonably well, but there are some outliers.
 
 
+```{r}
+set.seed(1)
+
+cv_df =
+  modelr::crossv_mc(birthweight_df, 100) |>
+  mutate(
+    train = map(train, as_tibble),
+    test = map(test, as_tibble)) |>
+  mutate(
+    my_mod = map(train, \(df) lm(
+      bwt ~ bhead + blength + gaweeks + babysex + smoken + wtgain,
+      data = df)),
+    model_2 = map(train, \(df) lm(
+      bwt ~ blength + gaweeks,
+      data = df)),
+    model_3 = map(train, \(df) lm(
+      bwt ~ bhead * blength * babysex,
+      data = df))) |>
+  mutate(
+    rmse_my_model = map2_dbl(my_mod, test, modelr::rmse),
+    rmse_model_2 = map2_dbl(model_2, test, modelr::rmse),
+    rmse_model_3 = map2_dbl(model_3, test, modelr::rmse))
+```
+
+```{r}
+cv_df |>
+  select(starts_with("rmse")) |>
+  pivot_longer(
+    everything(),
+    names_to = "model",
+    values_to = "rmse",
+    names_prefix = "rmse_") |>
+  mutate(model = fct_inorder(model)) |>
+  ggplot(aes(x = model, y = rmse)) +
+  geom_violin() +
+  labs(
+    x = "Model",
+    y = "RMSE",
+    title = "Cross-validated prediction errors")
+```
+
+My model generally has the lowest RMSE, followed by Model 3. Model 2 has the highest RMSE. Based on the cross-validation results, my model has the best overall prediction performance among the three models.
