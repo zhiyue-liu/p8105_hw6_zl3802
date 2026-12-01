@@ -76,4 +76,75 @@ city_results |>
 The adjusted odds ratios vary across cities. Most cities have ORs below 1, suggesting that homicides with male victims generally have lower odds of being solved than those with female victims, after adjusting for age and race. Some confidence intervals include 1, so the differences are not statistically significant in every city.
 
 
+#2
+
+```{r}
+library(p8105.datasets)
+data("weather_df")
+
+central_park_df =
+  weather_df |>
+  filter(name == "CentralPark_NY") |>
+  drop_na(tmax, tmin, prcp)
+```
+
+```{r}
+set.seed(1)
+
+boot_results =
+  central_park_df |>
+  modelr::bootstrap(n = 5000) |>
+  mutate(
+    models = map(strap, \(df) lm(tmax ~ tmin + prcp, data = df)),
+    r_squared = map_dbl(models, \(fit) broom::glance(fit)$r.squared),
+    coefficients = map(models, broom::tidy)) |>
+  select(.id, r_squared, coefficients) |>
+  unnest(coefficients) |>
+  filter(term %in% c("tmin", "prcp")) |>
+  select(.id, r_squared, term, estimate) |>
+  pivot_wider(names_from = term, values_from = estimate) |>
+  mutate(beta_ratio = tmin / prcp) |>
+  select(r_squared, beta_ratio)
+
+boot_results
+```
+
+
+```{r}
+boot_results |>
+  ggplot(aes(x = r_squared)) +
+  geom_histogram(bins = 30) +
+  labs(
+    x = "R-squared",
+    y = "Count")
+```
+
+The bootstrap R-squared values are centered around 0.91 and have a roughly bell-shaped distribution. Most estimates are close to 0.91, with relatively little variation.
+
+```{r}
+boot_results |>
+  filter(beta_ratio > -6000, beta_ratio < 5000) |>
+  ggplot(aes(x = beta_ratio)) +
+  geom_histogram(bins = 30) +
+  labs(
+    x = "Coefficient ratio (tmin / prcp)",
+    y = "Count")
+```
+
+The coefficient ratio has a much wider distribution with some extreme values. Most estimates are negative, but some are positive. The plot only shows values between -6000 and 5000 to make the distribution easier to see.
+
+```{r}
+boot_results |>
+  summarize(
+    r2_lower = quantile(r_squared, 0.025),
+    r2_upper = quantile(r_squared, 0.975),
+    ratio_lower = quantile(beta_ratio, 0.025),
+    ratio_upper = quantile(beta_ratio, 0.975)) |>
+  knitr::kable(digits = 3)
+```
+
+The 95% bootstrap confidence interval for R-squared is (0.894, 0.928). The 95% confidence interval for the coefficient ratio is (-5616.445, 4586.923). The coefficient ratio has a much wider interval, showing greater uncertainty in its estimate.
+
+
+
 
